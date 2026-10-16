@@ -1,6 +1,6 @@
-// Sample the first metre of each TEB local plan for a downstream path follower.
-// Positions remain in the input frame; orientations retain TEB's robot heading.
-// This node does not perform TF conversion, serial transmission or collision checking.
+// Sample the first metre of each TEB local plan and transform it into base_link
+// for a downstream path follower. This node does not perform serial transmission
+// or collision checking.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -12,6 +12,11 @@
 
 #include "nav_msgs/msg/path.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "tf2/exceptions.h"
+#include "tf2/time.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
+#include "tf2_ros/buffer.h"
+#include "tf2_ros/transform_listener.h"
 
 namespace rm_navigation
 {
@@ -57,18 +62,21 @@ class TebPathSamplerNode : public rclcpp::Node
 {
 public:
   TebPathSamplerNode()
-  : Node("teb_path_sampler")
+  : Node("teb_path_sampler"),
+    tf_buffer_(get_clock()),
+    tf_listener_(tf_buffer_)
   {
     const auto input = declare_parameter<std::string>("input_topic", "/local_plan");
     const auto output = declare_parameter<std::string>("output_topic", "/local_plan_sampled");
     lookahead_distance_ = declare_parameter<double>("lookahead_distance", 1.0);
+    target_frame_ = declare_parameter<std::string>("target_frame", "base_link");
     const auto max_points = declare_parameter<int64_t>("max_points", 5);
     if (!std::isfinite(lookahead_distance_) || lookahead_distance_ <= 0.0 ||
-      max_points < 2 || max_points > 1000 || input == output)
+      max_points < 2 || max_points > 1000 || input == output || target_frame_.empty())
     {
       throw std::invalid_argument(
-              "Require a positive finite lookahead_distance, 2..1000 max_points, "
-              "and different input/output topics");
+      "Require a positive finite lookahead_distance, 2..1000 max_points, "
+              "a target frame, and different input/output topics");
     }
     max_points_ = static_cast<std::size_t>(max_points);
     // Volatile durability avoids handing a cached, obsolete path to a new consumer.
@@ -77,8 +85,8 @@ public:
       input, rclcpp::QoS(1),
       std::bind(&TebPathSamplerNode::pathCallback, this, std::placeholders::_1));
     RCLCPP_INFO(
-      get_logger(), "%s -> %s: up to %zu points over %.3f m, preserving input frame/yaw",
-      input.c_str(), output.c_str(), max_points_, lookahead_distance_);
+      get_logger(), "%s -> %s: up to %zu points over %.3f m, transformed to %s",
+      input.c_str(), output.c_str(), max_points_, lookahead_distance_, target_frame_.c_str());
   }
 
 private:
@@ -87,7 +95,7 @@ private:
     nav_msgs::msg::Path output;
     output.header = input->header;
     if (input->poses.empty()) {
-      publisher_->publish(output);
+      transformAndPublish(output);
       return;
     }
 
@@ -111,7 +119,7 @@ private:
       RCLCPP_WARN_THROTTLE(
         get_logger(), *get_clock(), 2000,
         "Rejected path: invalid x/y/orientation or missing/inconsistent frame; publishing empty path");
-      publisher_->publish(output);
+      transformAndPublish(output);
       return;
     }
 
@@ -127,7 +135,7 @@ private:
       {
         output.poses.push_back(interpolate(last, last, 0.0, output.header));
       }
-      publisher_->publish(output);
+      transformAndPublish(output);
       return;
     }
 
@@ -152,11 +160,53 @@ private:
       }
     }
     // Publish on every input update, even when the geometry has not changed.
-    publisher_->publish(output);
+    transformAndPublish(output);
+  }
+
+  void transformAndPublish(nav_msgs::msg::Path & path)
+  {
+    try {
+      if (!path.poses.empty() && path.header.frame_id != target_frame_) {
+        // A local plan can be stamped slightly ahead of the newest localization TF.
+        // Use one latest transform for the whole path so all points share the same
+        // robot pose and a small timestamp skew cannot turn a valid path into empty.
+        const auto transform = tf_buffer_.lookupTransform(
+          target_frame_, path.header.frame_id, tf2::TimePointZero);
+        for (auto & pose : path.poses) {
+          if (pose.header.frame_id.empty()) {
+            pose.header = path.header;
+          }
+          geometry_msgs::msg::PoseStamped transformed_pose;
+          tf2::doTransform(pose, transformed_pose, transform);
+          transformed_pose.header.frame_id = target_frame_;
+          transformed_pose.header.stamp = transform.header.stamp;
+          pose = std::move(transformed_pose);
+        }
+        path.header.stamp = transform.header.stamp;
+      } else {
+        for (auto & pose : path.poses) {
+          pose.header.frame_id = target_frame_;
+        }
+      }
+      path.header.frame_id = target_frame_;
+      publisher_->publish(path);
+    } catch (const tf2::TransformException & ex) {
+      RCLCPP_WARN_THROTTLE(
+        get_logger(), *get_clock(), 2000,
+        "Could not transform sampled path from '%s' to '%s': %s; publishing empty path",
+        path.header.frame_id.c_str(), target_frame_.c_str(), ex.what());
+      nav_msgs::msg::Path empty_path;
+      empty_path.header = path.header;
+      empty_path.header.frame_id = target_frame_;
+      publisher_->publish(empty_path);
+    }
   }
 
   double lookahead_distance_{1.0};
   std::size_t max_points_{5};
+  std::string target_frame_;
+  tf2_ros::Buffer tf_buffer_;
+  tf2_ros::TransformListener tf_listener_;
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr publisher_;
   rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr subscription_;
 };

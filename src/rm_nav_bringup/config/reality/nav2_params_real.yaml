@@ -305,17 +305,14 @@ planner_server:
       use_astar: false
       allow_unknown: true
 
-fixed_path_sampler:
+teb_path_sampler:
   ros__parameters:
     use_sim_time: False
-    input_topic: /plan
-    output_topic: /plan_fixed
-    required_frame_id: map
-    point_count: 20
-    corner_angle_threshold_deg: 20.0
-    corner_window_distance: 0.2
-    corner_min_separation: 0.15
-    path_change_threshold: 0.1
+    input_topic: /local_plan
+    output_topic: /local_plan_sampled
+    lookahead_distance: 1.0
+    max_points: 5
+    target_frame: base_link
 
 behavior_server:
   ros__parameters:

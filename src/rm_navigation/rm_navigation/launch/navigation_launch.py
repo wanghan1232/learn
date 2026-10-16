@@ -248,10 +248,10 @@ def generate_launch_description():
         ],
     )
 
-    fixed_path_sampler_node = Node(
+    teb_path_sampler_node = Node(
         package='rm_navigation',
-        executable='fixed_path_sampler',
-        name='fixed_path_sampler',
+        executable='teb_path_sampler',
+        name='teb_path_sampler',
         namespace=namespace,
         output='screen',
         parameters=[configured_params],
@@ -275,6 +275,6 @@ def generate_launch_description():
     # Add the actions to launch all of the navigation nodes
     ld.add_action(load_nodes)
     ld.add_action(load_composable_nodes)
-    ld.add_action(fixed_path_sampler_node)
+    ld.add_action(teb_path_sampler_node)
 
     return ld
