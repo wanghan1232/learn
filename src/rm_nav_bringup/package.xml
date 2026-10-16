@@ -11,6 +11,8 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <exec_depend>rviz2</exec_depend>
+  <exec_depend>super_lio</exec_depend>
+  <exec_depend>hipnuc_imu</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

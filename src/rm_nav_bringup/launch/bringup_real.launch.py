@@ -44,6 +44,15 @@ def generate_launch_description():
     pointlio_rviz_cfg_dir = os.path.join(rm_nav_bringup_dir, 'rviz', 'pointlio.rviz')
     #################################### POINT_LIO parameters end #####################################
 
+    #################################### Super-LIO parameters start ###################################
+    super_lio_params = os.path.join(
+        get_package_share_directory('super_lio'), 'config', 'livox_360.yaml')
+    super_lio_rviz_cfg_dir = os.path.join(
+        get_package_share_directory('super_lio'), 'rviz', 'lio.rviz')
+    hipnuc_imu_params = os.path.join(
+        get_package_share_directory('hipnuc_imu'), 'config', 'hipnuc_config.yaml')
+    ##################################### Super-LIO parameters end ####################################
+
     ################################## slam_toolbox parameters start ##################################
     slam_toolbox_map_dir = PathJoinSubstitution([rm_nav_bringup_dir, 'map', world])
     slam_toolbox_localization_file_dir = os.path.join(rm_nav_bringup_dir, 'config', 'reality', 'mapper_params_localization_real.yaml')
@@ -99,7 +108,7 @@ def generate_launch_description():
     declare_use_lio_rviz_cmd = DeclareLaunchArgument(
         'lio_rviz',
         default_value='False',
-        description='Visualize FAST_LIO or Point_LIO cloud_map if true')
+        description='Visualize the selected LIO output if true')
     
     declare_nav_rviz_cmd = DeclareLaunchArgument(
         'nav_rviz',
@@ -123,8 +132,8 @@ def generate_launch_description():
     
     declare_LIO_cmd = DeclareLaunchArgument(
         'lio',
-        default_value='fast_lio',
-        description='Choose lio alogrithm: fastlio or pointlio')
+        default_value='fastlio',
+        description='Choose lio algorithm: fastlio, pointlio or super_lio')
 
     declare_localization_cmd = DeclareLaunchArgument(
         'localization',
@@ -263,7 +272,39 @@ def generate_launch_description():
                 arguments=['-d', pointlio_rviz_cfg_dir],
                 condition = IfCondition(use_lio_rviz),
             )
-        ])
+        ]),
+
+        GroupAction(
+            condition=LaunchConfigurationEquals('lio', 'super_lio'),
+            actions=[
+                Node(
+                    package='hipnuc_imu',
+                    executable='talker',
+                    name='IMU_publisher',
+                    parameters=[hipnuc_imu_params],
+                    output='screen',
+                    respawn=True,
+                    respawn_delay=2.0,
+                ),
+                Node(
+                    package='super_lio',
+                    executable='super_lio_node',
+                    name='super_lio_node',
+                    parameters=[
+                        super_lio_params,
+                        {'use_sim_time': use_sim_time},
+                    ],
+                    remappings=[('/lio/imu/odom', '/Odometry')],
+                    output='screen',
+                ),
+                Node(
+                    package='rviz2',
+                    executable='rviz2',
+                    arguments=['-d', super_lio_rviz_cfg_dir],
+                    condition=IfCondition(use_lio_rviz),
+                ),
+            ]
+        )
     ])
 
     start_localization_group = GroupAction(
