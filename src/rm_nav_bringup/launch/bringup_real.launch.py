@@ -106,6 +106,11 @@ def generate_launch_description():
         default_value='True',
         description='Visualize navigation2 if true')
 
+    declare_enable_fake_vel_transform_cmd = DeclareLaunchArgument(
+        'enable_fake_vel_transform',
+        default_value='False',
+        description='Enable chassis velocity transformation (requires Nav2 base_link_fake configuration)')
+
     declare_world_cmd = DeclareLaunchArgument(
         'world',
         default_value='328',
@@ -316,6 +321,7 @@ def generate_launch_description():
     )
 
     bringup_fake_vel_transform_node = Node(
+        condition=IfCondition(LaunchConfiguration('enable_fake_vel_transform')),
         package='fake_vel_transform',
         executable='fake_vel_transform_node',
         output='screen',
@@ -351,6 +357,7 @@ def generate_launch_description():
     ld.add_action(declare_use_sim_time_cmd)
     ld.add_action(declare_use_lio_rviz_cmd)
     ld.add_action(declare_nav_rviz_cmd)
+    ld.add_action(declare_enable_fake_vel_transform_cmd)
     ld.add_action(declare_world_cmd)
     ld.add_action(declare_mode_cmd)
     ld.add_action(declare_localization_cmd)

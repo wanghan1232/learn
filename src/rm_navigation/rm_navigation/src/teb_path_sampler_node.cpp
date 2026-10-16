@@ -1,0 +1,171 @@
+// Sample the first metre of each TEB local plan for a downstream path follower.
+// Positions remain in the input frame; orientations retain TEB's robot heading.
+// This node does not perform TF conversion, serial transmission or collision checking.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "nav_msgs/msg/path.hpp"
+#include "rclcpp/rclcpp.hpp"
+
+namespace rm_navigation
+{
+namespace
+{
+constexpr double kEpsilon = 1e-9;
+constexpr double kPi = 3.14159265358979323846;
+
+double yawOf(const geometry_msgs::msg::Quaternion & q)
+{
+  // Normalise first, allowing small numerical errors in incoming quaternions.
+  const double norm = std::hypot(std::hypot(q.x, q.y), std::hypot(q.z, q.w));
+  const double x = q.x / norm;
+  const double y = q.y / norm;
+  const double z = q.z / norm;
+  const double w = q.w / norm;
+  return std::atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z));
+}
+
+geometry_msgs::msg::PoseStamped interpolate(
+  const geometry_msgs::msg::PoseStamped & from,
+  const geometry_msgs::msg::PoseStamped & to, double ratio,
+  const std_msgs::msg::Header & header)
+{
+  geometry_msgs::msg::PoseStamped result;
+  result.header = header;
+  result.pose.position.x = from.pose.position.x +
+    ratio * (to.pose.position.x - from.pose.position.x);
+  result.pose.position.y = from.pose.position.y +
+    ratio * (to.pose.position.y - from.pose.position.y);
+  // TEB can encode visualisation time in z; it is not terrain height.
+  result.pose.position.z = 0.0;
+  const double from_yaw = yawOf(from.pose.orientation);
+  const double delta = std::remainder(yawOf(to.pose.orientation) - from_yaw, 2.0 * kPi);
+  const double yaw = from_yaw + ratio * delta;
+  result.pose.orientation.z = std::sin(yaw * 0.5);
+  result.pose.orientation.w = std::cos(yaw * 0.5);
+  return result;
+}
+}  // namespace
+
+class TebPathSamplerNode : public rclcpp::Node
+{
+public:
+  TebPathSamplerNode()
+  : Node("teb_path_sampler")
+  {
+    const auto input = declare_parameter<std::string>("input_topic", "/local_plan");
+    const auto output = declare_parameter<std::string>("output_topic", "/local_plan_sampled");
+    lookahead_distance_ = declare_parameter<double>("lookahead_distance", 1.0);
+    const auto max_points = declare_parameter<int64_t>("max_points", 5);
+    if (!std::isfinite(lookahead_distance_) || lookahead_distance_ <= 0.0 ||
+      max_points < 2 || max_points > 1000 || input == output)
+    {
+      throw std::invalid_argument(
+              "Require a positive finite lookahead_distance, 2..1000 max_points, "
+              "and different input/output topics");
+    }
+    max_points_ = static_cast<std::size_t>(max_points);
+    // Volatile durability avoids handing a cached, obsolete path to a new consumer.
+    publisher_ = create_publisher<nav_msgs::msg::Path>(output, rclcpp::QoS(1));
+    subscription_ = create_subscription<nav_msgs::msg::Path>(
+      input, rclcpp::QoS(1),
+      std::bind(&TebPathSamplerNode::pathCallback, this, std::placeholders::_1));
+    RCLCPP_INFO(
+      get_logger(), "%s -> %s: up to %zu points over %.3f m, preserving input frame/yaw",
+      input.c_str(), output.c_str(), max_points_, lookahead_distance_);
+  }
+
+private:
+  void pathCallback(const nav_msgs::msg::Path::SharedPtr input)
+  {
+    nav_msgs::msg::Path output;
+    output.header = input->header;
+    if (input->poses.empty()) {
+      publisher_->publish(output);
+      return;
+    }
+
+    std::vector<double> distances(input->poses.size(), 0.0);
+    bool valid = !input->header.frame_id.empty();
+    for (std::size_t i = 0; i < input->poses.size(); ++i) {
+      const auto & pose = input->poses[i];
+      const auto & p = pose.pose.position;
+      const auto & q = pose.pose.orientation;
+      const double norm = std::hypot(std::hypot(q.x, q.y), std::hypot(q.z, q.w));
+      valid = valid && std::isfinite(p.x) && std::isfinite(p.y) &&
+        std::isfinite(norm) && norm > kEpsilon &&
+        (pose.header.frame_id.empty() || pose.header.frame_id == input->header.frame_id);
+      if (i > 0) {
+        const auto & previous = input->poses[i - 1].pose.position;
+        distances[i] = distances[i - 1] + std::hypot(p.x - previous.x, p.y - previous.y);
+        valid = valid && std::isfinite(distances[i]);
+      }
+    }
+    if (!valid) {
+      RCLCPP_WARN_THROTTLE(
+        get_logger(), *get_clock(), 2000,
+        "Rejected path: invalid x/y/orientation or missing/inconsistent frame; publishing empty path");
+      publisher_->publish(output);
+      return;
+    }
+
+    const auto & first = input->poses.front();
+    const auto & last = input->poses.back();
+    const double length = std::min(lookahead_distance_, distances.back());
+    if (length <= kEpsilon) {
+      output.poses.push_back(interpolate(first, first, 0.0, output.header));
+      // Retain an in-place turn's final heading even though its arc length is zero.
+      if (std::abs(std::remainder(
+          yawOf(last.pose.orientation) - yawOf(first.pose.orientation), 2.0 * kPi)) >
+        kEpsilon)
+      {
+        output.poses.push_back(interpolate(last, last, 0.0, output.header));
+      }
+      publisher_->publish(output);
+      return;
+    }
+
+    // Full window: five points at 0, .25, .5, .75, 1 m by default.
+    // Short paths use fewer, evenly spaced points and include their endpoint.
+    const double spacing = lookahead_distance_ / static_cast<double>(max_points_ - 1);
+    const auto intervals = static_cast<std::size_t>(
+      std::ceil(std::clamp(length / spacing, 1.0, static_cast<double>(max_points_ - 1))));
+    for (std::size_t i = 0; i <= intervals; ++i) {
+      const double distance = length * static_cast<double>(i) / static_cast<double>(intervals);
+      if (i == 0) {
+        output.poses.push_back(interpolate(first, first, 0.0, output.header));
+      } else if (distance >= distances.back()) {
+        output.poses.push_back(interpolate(last, last, 0.0, output.header));
+      } else {
+        const auto upper = std::upper_bound(distances.begin(), distances.end(), distance);
+        const auto next = static_cast<std::size_t>(upper - distances.begin());
+        const double ratio = (distance - distances[next - 1]) /
+          (distances[next] - distances[next - 1]);
+        output.poses.push_back(interpolate(
+          input->poses[next - 1], input->poses[next], ratio, output.header));
+      }
+    }
+    // Publish on every input update, even when the geometry has not changed.
+    publisher_->publish(output);
+  }
+
+  double lookahead_distance_{1.0};
+  std::size_t max_points_{5};
+  rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr publisher_;
+  rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr subscription_;
+};
+}  // namespace rm_navigation
+
+int main(int argc, char ** argv)
+{
+  rclcpp::init(argc, argv);
+  rclcpp::spin(std::make_shared<rm_navigation::TebPathSamplerNode>());
+  rclcpp::shutdown();
+  return 0;
+}
