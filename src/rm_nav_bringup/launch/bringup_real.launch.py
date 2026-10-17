@@ -177,6 +177,35 @@ def generate_launch_description():
         ]
     )
 
+    bringup_robot_body_cloud_filter_node = Node(
+        package='rm_navigation',
+        executable='robot_body_cloud_filter',
+        name='robot_body_cloud_filter',
+        output='screen',
+        parameters=[{
+            'input_topic': '/livox/lidar/pointcloud',
+            'output_topic': '/livox/lidar/pointcloud_filtered',
+            'min_x_imu': -0.25,
+            'max_x_imu': 0.25,
+            # 车尾实测边界约为 0.35 米，增加 3 厘米裕量以去除后角车身回波。
+            'min_y_imu': -0.38,
+            'max_y_imu': 0.15,
+            'min_z': -0.32,
+            'max_z': 0.26,
+            'rear_corner_start_y_imu': -0.25,
+            'rear_corner_min_x_imu': -0.30,
+            'rear_corner_max_x_imu': 0.30,
+            'rear_corner_min_y_imu': -0.43,
+            'right_rear_min_x_imu': 0.25,
+            'right_rear_max_x_imu': 0.33,
+            'right_rear_min_y_imu': -0.46,
+            'right_rear_max_y_imu': -0.25,
+            'lidar_to_imu_x_sign': -1.0,
+            'lidar_to_imu_y_sign': -1.0,
+            'lidar_to_imu_z_sign': 1.0,
+        }],
+    )
+
     bringup_linefit_ground_segmentation_node = Node(
         package='linefit_ground_segmentation_ros',
         executable='ground_segmentation_node',
@@ -414,6 +443,7 @@ def generate_launch_description():
     ld.add_action(start_robot_state_publisher_cmd)
     ld.add_action(start_livox_ros_driver2_node)
     ld.add_action(bringup_imu_complementary_filter_node)
+    ld.add_action(bringup_robot_body_cloud_filter_node)
     ld.add_action(bringup_linefit_ground_segmentation_node)
     ld.add_action(bringup_pointcloud_to_laserscan_node)
     ld.add_action(bringup_LIO_group)

@@ -34,6 +34,10 @@ ament_auto_add_executable(odom_axis_mapper
   src/odom_axis_mapper_node.cpp
 )
 
+ament_auto_add_executable(robot_body_cloud_filter
+  src/robot_body_cloud_filter_node.cpp
+)
+
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   # 以下设置跳过版权声明检查。
