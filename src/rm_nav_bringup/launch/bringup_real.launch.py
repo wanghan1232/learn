@@ -12,72 +12,72 @@ from launch.conditions import LaunchConfigurationEquals, LaunchConfigurationNotE
 
 
 def generate_launch_description():
-    # Get the launch directory
+    # 获取启动文件目录。
     rm_nav_bringup_dir = get_package_share_directory('rm_nav_bringup')
     navigation2_launch_dir = os.path.join(get_package_share_directory('rm_navigation'), 'launch')
 
-    # Create the launch configuration variables
+    # 创建启动配置变量。
     world = LaunchConfiguration('world')
     use_sim_time = LaunchConfiguration('use_sim_time')
     use_lio_rviz = LaunchConfiguration('lio_rviz')
     use_nav_rviz = LaunchConfiguration('nav_rviz')
 
-    ################################ robot_description parameters start ###############################
+    ################################ 机器人描述参数开始 ################################
     launch_params = yaml.safe_load(open(os.path.join(
     get_package_share_directory('rm_nav_bringup'), 'config', 'reality', 'measurement_params_real.yaml')))
     robot_description = Command(['xacro ', os.path.join(
     get_package_share_directory('rm_nav_bringup'), 'urdf', 'sentry_robot_real.xacro'),
     ' xyz:=', launch_params['base_link2livox_frame']['xyz'], ' rpy:=', launch_params['base_link2livox_frame']['rpy']])
-    ################################# robot_description parameters end ################################
+    ################################ 机器人描述参数结束 ###############################
 
-    ########################## linefit_ground_segementation parameters start ##########################
+    ############################ 地面分割参数开始 ############################
     segmentation_params = os.path.join(rm_nav_bringup_dir, 'config', 'reality', 'segmentation_real.yaml')
-    ########################## linefit_ground_segementation parameters end ############################
+    ############################ 地面分割参数结束 ############################
 
-    #################################### FAST_LIO parameters start ####################################
+    ################################ FAST-LIO 参数开始 ##############################
     fastlio_mid360_params = os.path.join(rm_nav_bringup_dir, 'config', 'reality', 'fastlio_mid360_real.yaml')
     fastlio_rviz_cfg_dir = os.path.join(rm_nav_bringup_dir, 'rviz', 'fastlio.rviz')
-    ##################################### FAST_LIO parameters end #####################################
+    ################################ FAST-LIO 参数结束 ##############################
 
-    ################################### POINT_LIO parameters start ####################################
+    ################################ Point-LIO 参数开始 #############################
     pointlio_mid360_params = os.path.join(rm_nav_bringup_dir, 'config', 'reality', 'pointlio_mid360_real.yaml')
     pointlio_rviz_cfg_dir = os.path.join(rm_nav_bringup_dir, 'rviz', 'pointlio.rviz')
-    #################################### POINT_LIO parameters end #####################################
+    ################################ Point-LIO 参数结束 #############################
 
-    #################################### Super-LIO parameters start ###################################
+    ################################ Super-LIO 参数开始 ##############################
     super_lio_params = os.path.join(
         get_package_share_directory('super_lio'), 'config', 'livox_360.yaml')
     super_lio_rviz_cfg_dir = os.path.join(
         get_package_share_directory('super_lio'), 'rviz', 'lio.rviz')
     hipnuc_imu_params = os.path.join(
         get_package_share_directory('hipnuc_imu'), 'config', 'hipnuc_config.yaml')
-    ##################################### Super-LIO parameters end ####################################
+    ################################ Super-LIO 参数结束 ##############################
 
-    ################################## slam_toolbox parameters start ##################################
+    ################################ 建图与定位参数开始 ##############################
     slam_toolbox_map_dir = PathJoinSubstitution([rm_nav_bringup_dir, 'map', world])
     slam_toolbox_localization_file_dir = os.path.join(rm_nav_bringup_dir, 'config', 'reality', 'mapper_params_localization_real.yaml')
     slam_toolbox_mapping_file_dir = os.path.join(rm_nav_bringup_dir, 'config', 'reality', 'mapper_params_online_async_real.yaml')
-    ################################### slam_toolbox parameters end ###################################
+    ################################ 建图与定位参数结束 ##############################
 
-    ################################### navigation2 parameters start ##################################
+    ################################ Nav2 参数开始 ###################################
     nav2_map_dir = PathJoinSubstitution([rm_nav_bringup_dir, 'map', world]), ".yaml"
     nav2_params_file_dir = os.path.join(rm_nav_bringup_dir, 'config', 'reality', 'nav2_params_real.yaml')
-    ################################### navigation2 parameters end ####################################
+    ################################ Nav2 参数结束 ###################################
 
-    ################################ icp_registration parameters start ################################
+    ################################ ICP 配准参数开始 ###############################
     icp_pcd_dir = PathJoinSubstitution([rm_nav_bringup_dir, 'PCD', world]), ".pcd"
     icp_registration_params_dir = os.path.join(rm_nav_bringup_dir, 'config', 'simulation', 'icp_registration_sim.yaml')
-    ################################# icp_registration parameters end #################################
+    ################################ ICP 配准参数结束 ###############################
 
-    ############################# pointcloud_downsampling parameters start ############################
+    ############################ 点云降采样参数开始 ############################
     pointcloud_downsampling_config_dir = os.path.join(rm_nav_bringup_dir, 'config', 'reality', 'pointcloud_downsampling_real.yaml')
-    ############################# pointcloud_downsampling parameters start ############################
+    ############################ 点云降采样参数结束 ############################
 
-    ####################### Livox_ros_driver2 parameters start #######################
-    xfer_format   = 4    # 0-PointCloud2Msg(PointXYZRTL), 1-LivoxCustomMsg, 2-PclPxyziMsg, 3-LivoxImuMsg, 4-AllMsg
-    multi_topic   = 0    # 0-All LiDARs share the same topic, 1-One LiDAR one topic
-    data_src      = 0    # 0-lidar, others-Invalid data src
-    publish_freq  = 10.0 # freqency of publish, 5.0, 10.0, 20.0, 50.0, etc.
+    ####################### Livox 驱动参数开始 #######################
+    xfer_format   = 4    # 数据格式：0 点云、1 Livox 自定义消息、2 PCL 消息、3 IMU、4 全部消息
+    multi_topic   = 0    # 0 表示雷达共用话题，1 表示每台雷达使用独立话题
+    data_src      = 0    # 0 表示使用雷达数据
+    publish_freq  = 10.0 # 发布频率，可设为 5、10、20、50 Hz 等
     output_type   = 0
     frame_id      = 'livox_frame'
     lvx_file_path = '/home/livox/livox_test.lvx'
@@ -98,7 +98,7 @@ def generate_launch_description():
         {"user_config_path": user_config_path},
         {"cmdline_input_bd_code": cmdline_bd_code}
     ]
-    ####################### Livox_ros_driver2 parameters end #########################
+    ####################### Livox 驱动参数结束 #######################
 
     declare_use_sim_time_cmd = DeclareLaunchArgument(
         'use_sim_time',
@@ -151,7 +151,7 @@ def generate_launch_description():
         output='screen'
     )
 
-    # Specify the actions
+    # 添加启动动作。
     start_livox_ros_driver2_node = Node(
         package='livox_ros_driver2',
         executable='livox_ros_driver2_node',
@@ -193,9 +193,9 @@ def generate_launch_description():
             'transform_tolerance': 0.01,
             'min_height': -1.0,
             'max_height': 0.1,
-            'angle_min': -3.14159,  # -M_PI/2
-            'angle_max': 3.14159,   # M_PI/2
-            'angle_increment': 0.0043,  # M_PI/360.0
+            'angle_min': -3.14159,  # 最小扫描角度为 -π
+            'angle_max': 3.14159,   # 最大扫描角度为 π
+            'angle_increment': 0.0043,  # 角度分辨率约为 π/360
             'scan_time': 0.3333,
             'range_min': 0.45,
             'range_max': 10.0,
@@ -209,9 +209,9 @@ def generate_launch_description():
         Node(
             package="tf2_ros",
             executable="static_transform_publisher",
-            # Copy from the 'livox_joint' in 'sentry_robot.xacro'.
+            # 参数参考 sentry_robot.xacro 中的 livox_joint。
             arguments=[
-                # Useless arguments, provided by LIO in publish_odometry() function
+                # 里程计变换由 LIO 的里程计发布函数提供，以下参数无需设置。
                 # '--x', '0.0',
                 # '--y', '0.0',
                 # '--z', '0.0',
@@ -254,15 +254,15 @@ def generate_launch_description():
                 parameters=[
                     pointlio_mid360_params,
                     {'use_sim_time': use_sim_time,
-                    'use_imu_as_input': False,  # Change to True to use IMU as input of Point-LIO
+                    'use_imu_as_input': False,  # 设为 True 时，Point-LIO 将使用 IMU 作为输入
                     'prop_at_freq_of_imu': True,
                     'check_satu': True,
                     'init_map_size': 10,
-                    'point_filter_num': 3,  # Options: 1, 3
+                    'point_filter_num': 3,  # 点云抽样间隔可选 1 或 3
                     'space_down_sample': True,
-                    'filter_size_surf': 0.5,  # Options: 0.5, 0.3, 0.2, 0.15, 0.1
-                    'filter_size_map': 0.5,  # Options: 0.5, 0.3, 0.15, 0.1
-                    'ivox_nearby_type': 6,   # Options: 0, 6, 18, 26
+                    'filter_size_surf': 0.5,  # 平面滤波尺寸可选 0.5、0.3、0.2、0.15 或 0.1
+                    'filter_size_map': 0.5,  # 地图滤波尺寸可选 0.5、0.3、0.15 或 0.1
+                    'ivox_nearby_type': 6,   # 邻域类型可选 0、6、18 或 26
                     'runtime_pos_log_enable': False}
                 ],
             ),
@@ -294,8 +294,15 @@ def generate_launch_description():
                         super_lio_params,
                         {'use_sim_time': use_sim_time},
                     ],
-                    remappings=[('/lio/imu/odom', '/Odometry')],
+                    remappings=[('/tf', '/lio/tf')],
                     output='screen',
+                ),
+                Node(
+                    package='rm_navigation',
+                    executable='odom_axis_mapper',
+                    name='odom_axis_mapper',
+                    output='screen',
+                    parameters=[{'use_sim_time': use_sim_time}],
                 ),
                 Node(
                     package='rviz2',
@@ -345,7 +352,7 @@ def generate_launch_description():
                             {'use_sim_time': use_sim_time,
                                 'pcd_path': icp_pcd_dir}
                         ],
-                        # arguments=['--ros-args', '--log-level', ['icp_registration:=', 'DEBUG']]
+                        # ICP 调试日志级别设置示例。
                     )
                 ]
             ),
@@ -368,7 +375,7 @@ def generate_launch_description():
         output='screen',
         parameters=[{
             'use_sim_time': use_sim_time,
-            'spin_speed': 0.0 # rad/s
+            'spin_speed': 0.0 # 角速度，单位为弧度每秒
         }]
     )
 
@@ -394,7 +401,7 @@ def generate_launch_description():
 
     ld = LaunchDescription()
 
-    # Declare the launch options
+    # 声明启动参数。
     ld.add_action(declare_use_sim_time_cmd)
     ld.add_action(declare_use_lio_rviz_cmd)
     ld.add_action(declare_nav_rviz_cmd)

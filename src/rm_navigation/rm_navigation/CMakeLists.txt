@@ -13,7 +13,7 @@ if(CMAKE_EXPORT_COMPILE_COMMANDS)
   set(CMAKE_EXPORT_COMPILE_COMMANDS ${CMAKE_EXPORT_COMPILE_COMMANDS})
 endif()
 
-# find dependencies
+# 查找依赖项。
 find_package(ament_cmake_auto REQUIRED)
 ament_auto_find_build_dependencies()
 
@@ -30,14 +30,17 @@ ament_auto_add_executable(teb_path_sampler
   src/teb_path_sampler_node.cpp
 )
 
+ament_auto_add_executable(odom_axis_mapper
+  src/odom_axis_mapper_node.cpp
+)
+
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
-  # the following line skips the linter which checks for copyrights
-  # comment the line when a copyright and license is added to all source files
+  # 以下设置跳过版权声明检查。
+  # 为所有源文件补充版权和许可证声明后，可移除此设置。
   set(ament_cmake_copyright_FOUND TRUE)
-  # the following line skips cpplint (only works in a git repo)
-  # comment the line when this package is in a git repo and when
-  # a copyright and license is added to all source files
+  # 以下设置跳过 cpplint 检查。
+  # 将此软件包纳入 Git 仓库并补充版权和许可证声明后，可移除此设置。
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
 
