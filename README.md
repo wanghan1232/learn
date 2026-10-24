@@ -1,225 +1,271 @@
-# PB_RM_Simulation
+# PB RM Simulation
 
-深圳北理莫斯科大学 北极熊战队 哨兵导航仿真/实车包
+基于 ROS 2 Humble 的移动机器人导航与建图工作区，面向全向底盘、Livox MID360 雷达和外置 IMU。工作区同时包含 Gazebo 仿真、实物导航、实时建图、Nav2、Super-LIO、FAST-LIO、Point-LIO、TEB 控制器以及路径采样和串口通信配套程序。
 
-## 一. 项目介绍
+## 1. 当前功能
 
-本项目使用全向移动小车，附加 Livox Mid360 雷达与 IMU，在 RMUC/RMUL 地图进行导航算法仿真，仅需要调整参数即可移植到真实机器人中导航。
+- `rm_nav_bringup/bringup_sim.launch.py`：Gazebo 仿真启动入口。
+- `rm_nav_bringup/bringup_real.launch.py`：实物启动入口。
+- 实物支持 `mode:=nav` 已有地图导航和 `mode:=mapping` 实时建图。
+- 实物支持 `lio:=super_lio`、`lio:=fastlio`、`lio:=pointlio`。
+- 实物的 `super_lio` 分支会启动外置 IMU、Super-LIO 和里程计坐标轴转换节点。
+- 实物障碍物感知链包含车身点云过滤器，过滤后的点云话题为 `/livox/lidar/pointcloud_filtered`。
+- 实物 Nav2 使用 TEB 控制器；`teb_path_sampler` 从局部路径 `/local_plan` 采样最多 5 个点并发布 `/local_plan_sampled`。
 
-早期功能演示视频：[寒假在家，怎么调车！？更适合新手宝宝的 RM 导航仿真](https://b23.tv/xSNQGmb)
+## 2. 目录结构
 
-|Gazebo 仿真|Fast_LIO/Point_LIO + Navigation2|
-|:-:|:-:|
-|![Gazebo 仿真](.docs/gazebo_RMUL.png)|![Fast_LIO/Point_LIO + Navigation2](.docs/FAST_LIO+Nav2.png)|
-
-|动态避障|
-|:-:|
-|![Gazebo 仿真](.docs/2024.5.11RMUL动态避障2.gif)|
-
-|一键偷家|
-|:-:|
-|![Gazebo 仿真](.docs/2024.5.11RMUC轨迹跟踪一键偷家.gif)|
-
-### 1.1 rm_simulation 话题接口
-
-| **Topic name**      | **Type**                        | **Note**                         |
-|:-------------------:|:-------------------------------:|:--------------------------------:|
-| /livox/lidar             | livox_ros_driver2/msg/CustomMsg | Mid360 自定义消息类型   |
-| /livox/lidar/pointcloud | sensor_msgs/msg/PointCloud2     | ROS2 点云消息类型                      |
-| /livox/imu                | sensor_msgs/msg/Imu             | Gazebo 插件仿真 IMU                  |
-| /cmd_vel            | geometry_msgs/msg/Twist         | 麦克纳姆轮小车运动控制接口                  |
-
-### 1.2 整体框图
-
-![功能包流程图](.docs/功能包流程图.png)
-
-## 二. 环境配置
-
-当前开发环境为 Ubuntu22.04, ROS2 humble, Gazebo Classic 11.10.0
-
-1. 克隆仓库
-
-    ```sh
-    git clone --recursive https://github.com/LihanChen2004/PB_RMSimulation.git
-    ```
-
-2. 安装 [Livox SDK2](https://github.com/Livox-SDK/Livox-SDK2)
-
-    ```sh
-    sudo apt install cmake
-    ```
-
-    ```sh
-    git clone https://github.com/Livox-SDK/Livox-SDK2.git
-    cd ./Livox-SDK2/
-    mkdir build
-    cd build
-    cmake .. && make -j
-    sudo make install
-    ```
-
-3. 安装依赖
-
-    ```sh
-    cd pb_rmsimulation
-
-    rosdep install -r --from-paths src --ignore-src --rosdistro $ROS_DISTRO -y
-    ```
-
-4. 编译
-
-    ```sh
-    colcon build --symlink-install
-    ```
-
-## 三. 运行
-
-### 3.1 可选参数
-
-1. `world`:
-
-    - 仿真模式
-        - `RMUL` - [2024 Robomaster 3V3 场地](https://bbs.robomaster.com/forum.php?mod=viewthread&tid=22942&extra=page%3D1)
-        - `RMUC` - [2024 Robomaster 7V7 场地](https://bbs.robomaster.com/forum.php?mod=viewthread&tid=22942&extra=page%3D1)
-
-    - 真实环境
-        - 自定，world 等价于 `.pcd(ICP使用的点云图)` 文件和 `.yaml(Nav使用的栅格地图)` 的名称
-
-2. `mode`:
-   - `mapping` - 边建图边导航
-   - `nav` - 已知全局地图导航
-
-3. `lio`:
-   - `fastlio` - 使用 [Fast_LIO](https://github.com/LihanChen2004/FAST_LIO/tree/ROS2)，里程计约 10Hz
-   - `pointlio` - 使用 [Point_LIO](https://github.com/LihanChen2004/Point-LIO/tree/RM2024_SMBU_auto_sentry)，可以输出100+Hz的Odometry，对导航更友好，但相对的，CPU占用会更高
-
-4. `localization` (仅 `mode:=nav` 时本参数有效)
-   - `slam_toolbox` - 使用 [slam_toolbox](https://github.com/SteveMacenski/slam_toolbox) localization 模式定位，动态场景中效果更好
-   - `amcl` - 使用 [AMCL](https://navigation.ros.org/configuration/packages/configuring-amcl.html) 经典算法定位
-   - `icp` - 使用 [icp_registration](https://github.com/baiyeweiguang/CSU-RM-Sentry/tree/main/src/rm_localization/icp_registration)，仅在第一次启动或者手动设置 /initialpose 时进行点云配准。获得初始位姿后只依赖 LIO 进行定位，没有回环检测，在长时间运行后可能会出现累积误差。
-
-    Tips:
-    1. 若使用 AMCL 算法定位时，启动后需要在 rviz2 中手动给定初始位姿。
-    2. 若使用 slam_toolbox 定位，需要提供 .posegraph 地图，详见 [如何保存 .pgm 和 .posegraph 地图？](https://gitee.com/SMBU-POLARBEAR/pb_rmsimulation/issues/I9427I)
-    3. 若使用 ICP_Localization 定位，需要提供 .pcd 点云图
-
-5. `lio_rviz`:
-   - `True` - 可视化 FAST_LIO 或 Point_LIO 的点云图
-
-6. `nav_rviz`:
-   - `True` - 可视化 navigation2
-
-### 3.2 仿真模式示例
-
-- 边建图边导航
-
-    ```sh
-    ros2 launch rm_nav_bringup bringup_sim.launch.py \
-    world:=RMUL \
-    mode:=mapping \
-    lio:=fastlio \
-    lio_rviz:=False \
-    nav_rviz:=True
-    ```
-
-- 已知全局地图导航
-
-    ```sh
-    ros2 launch rm_nav_bringup bringup_sim.launch.py \
-    world:=RMUL \
-    mode:=nav \
-    lio:=fastlio \
-    localization:=slam_toolbox \
-    lio_rviz:=False \
-    nav_rviz:=True
-    ```
-
-### 3.3 真实模式示例
-
-- 边建图边导航
-
-    ```sh
-    ros2 launch rm_nav_bringup bringup_real.launch.py \
-    world:=YOUR_WORLD_NAME \
-    mode:=mapping  \
-    lio:=fastlio \
-    lio_rviz:=False \
-    nav_rviz:=True
-    ```
-
-    Tips:
-
-    1. 保存点云 pcd 文件：需先在 [fastlio_mid360.yaml](src/rm_nav_bringup/config/reality/fastlio_mid360_real.yaml) 中 将 `pcd_save_en` 改为 `true`，并设置 .pcd 文件的路径，运行时新开终端输入命令 `ros2 service call /map_save std_srvs/srv/Trigger`，即可保存点云文件。
-    2. 保存地图：请参考 [如何保存 .pgm 和 .posegraph 地图？](https://gitee.com/SMBU-POLARBEAR/pb_rmsimulation/issues/I9427I)。地图名需要与 `YOUR_WORLD_NAME` 保持一致。
-
-- 已知全局地图导航
-
-    ```sh
-    ros2 launch rm_nav_bringup bringup_real.launch.py \
-    world:=YOUR_WORLD_NAME \
-    mode:=nav \
-    lio:=fastlio \
-    localization:=slam_toolbox \
-    lio_rviz:=False \
-    nav_rviz:=True
-    ```
-
-    Tips: 栅格地图文件和 pcd 文件需具为相同名称，分别存放在 `src/rm_nav_bringup/map` 和 `src/rm_nav_bringup/PCD` 中，启动导航时 world 指定为文件名前缀即可。
-
-### 3.4 小工具 - 键盘控制
-
-```sh
-ros2 run teleop_twist_keyboard teleop_twist_keyboard
+```text
+src/
+├── rm_nav_bringup/       实物/仿真启动文件、地图、参数、RViz 配置
+├── rm_navigation/        Nav2 配置、TEB 控制器、路径采样和辅助节点
+├── rm_localization/      FAST-LIO、Point-LIO
+├── super_lio/             Super-LIO
+├── hipnuc_imu/            外置 IMU 驱动
+├── rm_driver/             Livox 驱动
+├── rm_perception/         地面分割、点云转 LaserScan
+└── rm_simulation/         Gazebo 仿真资源
 ```
 
-## 四. 实车适配关键参数
+地图放在 `src/rm_nav_bringup/map/`，点云地图放在 `src/rm_nav_bringup/PCD/`。已有地图导航时，`world` 参数使用地图文件名前缀，例如 `site04` 对应 `site04.yaml` 和 `site04.pgm`。
 
-1. 雷达 ip
+当前工作区包含以下实物栅格地图：`site01`、`site02`、`site03`、`site04`。地图元数据中的 `resolution` 和 `origin` 以对应 YAML 文件为准。
 
-    本导航包已内置 [livox_ros_driver2](https://gitee.com/SMBU-POLARBEAR/livox_ros_driver2_humble)，可直接修改 [MID360_config.json](./src/rm_nav_bringup/config/reality/MID360_config.json) - `lidar_configs` - `ip`
+## 3. 环境与编译
 
-2. 测量机器人底盘正中心到雷达的相对坐标
+环境要求：Ubuntu 22.04、ROS 2 Humble、Gazebo Classic 11（仿真时需要）。
 
-    x, y 距离比较重要，将影响云台旋转时解算到 base_link 的坐标准确性
+```bash
+cd /home/mei/pb_rmsimulation
+source /opt/ros/humble/setup.bash
 
-    填入 [measurement_params_real.yaml](./src/rm_nav_bringup/config/reality/measurement_params_real.yaml)
+rosdep install -r --from-paths src --ignore-src --rosdistro humble -y
+colcon build --symlink-install
+source install/setup.bash
+```
 
-    若雷达倾斜放置，无需在此处填入 rpy，而是将点云旋转角度填入 [MID360_config.json](./src/rm_nav_bringup/config/reality/MID360_config.json) - `extrinsic_parameter`
+修改地图、启动文件或参数后，至少重新构建对应包；地图文件需要重新安装到 `install` 空间后，启动文件才能通过 `get_package_share_directory()` 找到：
 
-3. 测量雷达与地面的垂直距离
+```bash
+colcon build --packages-select rm_nav_bringup --symlink-install
+source install/setup.bash
+```
 
-    此参数影响点云分割效果
+检查地图是否已安装：
 
-    填入 [segmentation_real.yaml](./src/rm_nav_bringup/config/reality/segmentation_real.yaml) - `sensor_height`
+```bash
+ls install/rm_nav_bringup/share/rm_nav_bringup/map/site04.yaml
+```
 
-4. nav2_params
+## 4. 仿真启动
 
-    参数很多，比较重要的是 robot_radius 和 速度相关参数。详见 [nav2官方文档](https://docs.nav2.org/)
+实时建图：
 
-## 后记
+```bash
+cd /home/mei/pb_rmsimulation
+source /opt/ros/humble/setup.bash
+source install/setup.bash
 
-> 这个仿真包也是我学习的一个记录，也是我学习的一个起点。
+ros2 launch rm_nav_bringup bringup_sim.launch.py \
+  world:=RMUL \
+  mode:=mapping \
+  lio:=fastlio \
+  lio_rviz:=False \
+  nav_rviz:=True
+```
 
-很难想象一年前的五月，我连 Ubuntu 和 ROS 是都不知道。笔者大一时只是个混子，北极熊第一届视觉组成员（其实啥也没干），但误打误撞去了 2023 联盟赛广东站赛场。当时只是作为一个观众+摄影师，但赛场的氛围是无以言表的，回来后 RM 浓度就开始逐渐增高，尝试部署华师2023的视觉开源，也在这段时间逐渐学会了自学的方式，写下了第一篇 [算法组文档](https://flowus.cn/lihanchen/facb28a9-5d34-42a7-9bc8-630a182c3571) 。
+已有地图导航：
 
-暑假时参加了“快递速达”的支线任务（比赛），那是第一次初识导航，还记得举着电脑拿着2D雷达在实验楼建图的喜悦。后来被春茧里华农的“自动驾驶”哨兵震撼到了，于是乎大二上和“实验楼安家组”出去喝粥路上，队长问我 24 赛季你想做啥，我毫不犹豫的答出了“导航”。
+```bash
+ros2 launch rm_nav_bringup bringup_sim.launch.py \
+  world:=RMUL \
+  mode:=nav \
+  localization:=slam_toolbox \
+  lio:=fastlio \
+  lio_rviz:=False \
+  nav_rviz:=True
+```
 
-抱着玩一玩练练手的心态创建了本仓库，第一个 [commit](https://gitee.com/SMBU-POLARBEAR/pb_rmsimulation/commit/a3e475ce59c60d68462e4555a76113e4ba1295f1) 在 2023-09-27，当时借鉴的还是 [华农 2023 RMUL 哨兵导航开源包](https://github.com/SCAU-RM-NAV/rm2023_auto_sentry_ws) 和 [湖工大RMUC地图](https://github.com/HBUTHUANGPX/Hbut_LC_sentry)，在此基础上只是加了 mid360 的仿真。后来 2023.10 月 中南大学 FYT 战队开源了[RM 哨兵上位机算法](https://github.com/baiyeweiguang/CSU-RM-Sentry)，是当时少见的 ROS2 nav2 导航框架，于是乎当时就想着缝进初代导航包（直到现在也是中南 FYT 的模样）。在不断尝试新算法的过程中，对 Gazebo 和 ros2_launch 也有了更深入的了解。
+仿真场地通常使用 `RMUL` 或 `RMUC`。仿真控制器和参数以仿真配置为准，实物的 Super-LIO 和车身过滤参数不会自动用于仿真。
 
-如果没有开发这个仿真包，我可能也不会有机会接触到导航算法，也不会有机会接触到这么多优秀的开源项目。我还记得那是 2023.1.26，在港中深的哨兵上部署了我的仿真包（ RMUC 联队），改改 launch 文件居然就能让实车动起来了，意料之外地实现了 Sim2Real。由于学校没有机械专业，哨兵在联盟赛前不到两周才完全出生，于是乎备赛期间一直都是在赛博调车优化。
+## 5. 实物实时建图
 
-上赛场了，从观众席到检录区。但当时由于在仿真中忽略了雷达偏心放置时的 tf 问题，导致实车云台旋转时定位不准，最终也没能在 RMUL 中发挥丝滑的导航走位...挺遗憾的。
+启动实物、外置 IMU、Livox MID360、Super-LIO 和实时建图：
 
-鄙人非大佬，只是个缝合怪菜鸡。我的学习路径个人觉得是有点畸形的，并不是自下而上地先学理论再实践，而是自上而下地先实践再不断补理论的坑。但这种学习方式也不断地给我正反馈，梦里都在改代码，每天醒来都有盼头。
+```bash
+cd /home/mei/pb_rmsimulation
+source /opt/ros/humble/setup.bash
+source install/setup.bash
 
-## 致谢（不分先后）
+ROS_LOG_DIR=/tmp/rm_nav_mapping_ros_logs ros2 launch \
+  rm_nav_bringup bringup_real.launch.py \
+  mode:=mapping \
+  world:=site04 \
+  lio:=super_lio \
+  nav_rviz:=True \
+  lio_rviz:=False
+```
 
-Mid360 点云仿真：参考了 [livox_laser_simulation](https://github.com/Livox-SDK/livox_laser_simulation/blob/main/src/livox_points_plugin.cpp)、 [livox_laser_simulation_RO2](https://github.com/stm32f303ret6/livox_laser_simulation_RO2/blob/main/src/livox_points_plugin.cpp)、 [Issue15: CustomMsg](https://github.com/Livox-SDK/livox_laser_simulation/issues/15)。
+建图结束后保存二维栅格地图：
 
-导航算法框架：基于 [中南大学 FYT 战队 RM 哨兵上位机算法](https://github.com/baiyeweiguang/CSU-RM-Sentry) 修改并适配仿真，在原有基础上添加对 base_link 的建模，提供多种可选定位方式并完善 launch 文件。
+```bash
+cd /home/mei/pb_rmsimulation
+source /opt/ros/humble/setup.bash
+source install/setup.bash
 
-感谢深技大 Shockley，对雷达跟随云台旋转时的速度变换问题提供了很好的解决思路，从而有了 [fake_vel_transform](./src/rm_navigation/fake_vel_transform/) 功能包。
+ros2 run nav2_map_server map_saver_cli \
+  -f src/rm_nav_bringup/map/site05
+```
 
-感谢上海工程技术大学、辽宁科技大学、上海电力大学对本开源包的深度使用与交流，给了我很多优化方向。
+上述命令会生成 `site05.pgm` 和 `site05.yaml`。也可以使用工作区中的脚本：
 
-还有很多很多很多 RM 网友给了我很多鼓励和帮助，这里就不一一列举了（已达成龙王结局，QQ 里 RM 分组九十多人）。
+```bash
+bash ./save_grid_map.sh site05
+```
+
+## 6. 实物已有地图导航
+
+以 `site04` 地图启动：
+
+```bash
+cd /home/mei/pb_rmsimulation
+source /opt/ros/humble/setup.bash
+source install/setup.bash
+
+ROS_LOG_DIR=/tmp/rm_nav_real_ros_logs ros2 launch \
+  rm_nav_bringup bringup_real.launch.py \
+  mode:=nav \
+  localization:=amcl \
+  world:=site04 \
+  lio:=super_lio \
+  nav_rviz:=True \
+  lio_rviz:=False
+```
+
+启动后在 RViz 中完成以下操作：
+
+1. 将 `Global Options -> Fixed Frame` 设置为 `map`。
+2. 点击 `2D Pose Estimate`，在地图上设置机器人初始位置和朝向。
+3. 使用 `2D Goal Pose` 发送短距离目标进行低速测试。
+
+切换地图时只需把 `world:=site04` 改成其他地图名，并确保对应的 `.yaml` 和 `.pgm` 已安装到 `install/rm_nav_bringup/share/rm_nav_bringup/map/`。
+
+## 7. 实物数据流
+
+### 7.1 雷达、车身过滤与障碍物感知
+
+```text
+/livox/lidar/pointcloud
+        │
+        ▼
+robot_body_cloud_filter
+        │
+        └── /livox/lidar/pointcloud_filtered
+                         │
+                         ▼
+              ground_segmentation_node
+                         │
+                         ├── /segmentation/ground
+                         └── /segmentation/obstacle
+                                      │
+                                      ▼
+                                    /scan
+                                      │
+                                      ▼
+                            Nav2 local_costmap
+```
+
+车身过滤器只影响障碍物感知链。Super-LIO 仍使用原始 Livox 点云进行定位和建图。
+
+车身过滤器根据 MID360 外参将原始雷达坐标的 x、y 轴转换到 IMU 轴向，再按实测车身范围过滤。当前过滤参数位于 `src/rm_nav_bringup/launch/bringup_real.launch.py`。扩大过滤范围时，要同时检查车身边缘残点和贴近车身的真实障碍物是否被误删。
+
+### 7.2 Super-LIO、里程计与 TF
+
+Super-LIO 原始里程计主要来自 `/lio/imu/odom`。实物启动中由 `odom_axis_mapper` 做独立坐标表达转换后发布 `/Odometry`，供 Nav2 使用；不修改 Super-LIO 源码。
+
+机器人实际 IMU 轴向为：IMU `+x` 向机器人右侧，IMU `+y` 向机器人前方。ROS/Nav2 的 `base_link` 约定为：`+x` 向前，`+y` 向左。转换节点将两套轴向对齐，并发布 Nav2 所需的 `odom -> base_link` TF。
+
+导航所需 TF 链为：
+
+```text
+map -> odom -> base_link
+```
+
+其中 `map -> odom` 由 AMCL 提供，`odom -> base_link` 由里程计转换链提供。Super-LIO 自身的 TF 在实物分支重映射到 `/lio/tf`，避免与修正后的 TF 重复发布。
+
+### 7.3 路径采样与串口
+
+实物 Nav2 启动时会启动 `teb_path_sampler`：
+
+```text
+/local_plan  ──> teb_path_sampler ──> /local_plan_sampled
+```
+
+输出类型为 `nav_msgs/msg/Path`，默认最多采样 5 个路径点，覆盖前方约 1 米，并转换到 `base_link`。路径为空时，`/local_plan_sampled` 也可能发布空路径。
+
+底盘串口工程位于另一个工作区 `/home/mei/MEI_Lidar/tf_lisenser`。它负责订阅采样路径并按已有串口协议发送给下位机；修改串口工程后需要在该工作区单独构建和运行。
+
+## 8. 常用检查命令
+
+查看节点：
+
+```bash
+ros2 node list
+ros2 node info /super_lio_node
+ros2 node info /teb_path_sampler
+ros2 node info /robot_body_cloud_filter
+```
+
+查看关键话题：
+
+```bash
+ros2 topic list | grep -E 'map|Odometry|local_plan|pointcloud|segmentation|scan'
+ros2 topic echo /map --once
+ros2 topic echo /Odometry --once
+ros2 topic echo /local_plan_sampled --once
+```
+
+检查生命周期和 TF：
+
+```bash
+ros2 lifecycle get /map_server
+ros2 lifecycle get /amcl
+ros2 run tf2_ros tf2_echo map base_link
+ros2 run tf2_tools view_frames
+```
+
+如果 RViz 的 Fixed Frame 中没有 `map`，先检查 `/map_server` 是否为 `active`、`/map` 是否有数据，以及是否已在 RViz 使用 `2D Pose Estimate` 设置 AMCL 初始位姿。
+
+检查车身过滤效果时，在 RViz 分别显示：
+
+- `/livox/lidar/pointcloud`：原始点云；
+- `/livox/lidar/pointcloud_filtered`：过滤后的点云；
+- `/segmentation/obstacle`：进入障碍物分割输出的点云。
+
+建议将点云显示 Size 设置为 `0.02`，逐个开关显示，避免多个点云叠加后无法判断残留点来自哪个阶段。
+
+## 9. 已知限制
+
+- 实物 Super-LIO 轴向转换和车身点云过滤需要在实际底盘上继续做低速前进、侧移和近障碍验证。
+- 启动前要确认当前工作区已经重新构建并执行 `source install/setup.bash`；只修改 `src` 不会自动更新已安装的启动文件和地图。
+- AMCL 已有地图导航必须设置初始位姿，否则可能看不到完整的 `map -> odom -> base_link` TF 链。
+- 不要把 `fixed_path_sampler` 和 `teb_path_sampler` 混用；当前 Nav2 启动链使用的是 `teb_path_sampler`。
+- 不要把 `build/`、`install/`、`log/` 或运行时录包加入版本控制。
+
+## 10. 版本提交
+
+当前主要功能提交包括：
+
+- `1117a1f`：纳入 TEB 规划器源码；
+- `03a7e89`：切换 TEB 路径采样器并转换到底盘坐标系；
+- `fe86ecc`：接入 Super-LIO 和外置 IMU 实物启动；
+- `f198ac7`：修正 Super-LIO 坐标轴并接入 Nav2；
+- `91b2129`：增加车身点云过滤。
+
+提交前先检查：
+
+```bash
+git status --short
+git diff --check
+```
+
+保持提交范围聚焦，地图、参数和硬件配置的改动应在提交说明中明确写出。
