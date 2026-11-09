@@ -321,6 +321,7 @@ teb_path_sampler:
     use_sim_time: True
     input_topic: /local_plan
     output_topic: /local_plan_sampled
+    goal_topic: /goal_pose
     lookahead_distance: 1.0
     max_points: 5
     target_frame: base_link

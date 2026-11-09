@@ -198,7 +198,7 @@ local_costmap:
       width: 5
       height: 5
       resolution: 0.02
-      robot_radius: 0.2
+      robot_radius: 0.46043
       plugins: ["obstacle_layer", "inflation_layer"]
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
@@ -228,7 +228,7 @@ global_costmap:
       global_frame: map
       robot_base_frame: base_link
       use_sim_time: False
-      robot_radius: 0.2
+      robot_radius: 0.46043
       resolution: 0.04
       track_unknown_space: true
       plugins: ["static_layer", "stvl_layer", "inflation_layer"]
@@ -310,6 +310,7 @@ teb_path_sampler:
     use_sim_time: False
     input_topic: /local_plan
     output_topic: /local_plan_sampled
+    goal_topic: /goal_pose
     lookahead_distance: 1.0
     max_points: 5
     target_frame: base_link

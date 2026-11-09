@@ -23,9 +23,9 @@
     lio.sensor.imu_nba: 0.0001
     lio.sensor.imu_nbg: 0.0001
 
-    lio.extrinsic.lidar_imu: [0.00, 0.13028, 0.26503, 
-                              -1.0, 0.0, 0.0, 
-                              0.0, -1.0, 0.0, 
+    lio.extrinsic.lidar_imu: [-0.04168, 0.05325, 0.1667,
+                              1.0, 0.0, 0.0,
+                              0.0, 1.0, 0.0,
                               0.0, 0.0, 1.0]
     lio.extrinsic.odom_robo: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 

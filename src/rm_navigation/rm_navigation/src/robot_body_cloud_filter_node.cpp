@@ -21,23 +21,15 @@ public:
     const auto output_topic = declare_parameter<std::string>(
       "output_topic", "/livox/lidar/pointcloud_filtered");
 
-    min_x_ = declare_parameter<double>("min_x_imu", -0.25);
-    max_x_ = declare_parameter<double>("max_x_imu", 0.25);
-    min_y_ = declare_parameter<double>("min_y_imu", -0.35);
-    max_y_ = declare_parameter<double>("max_y_imu", 0.15);
-    min_z_ = declare_parameter<double>("min_z", -0.32);
-    max_z_ = declare_parameter<double>("max_z", 0.26);
-    rear_corner_start_y_ = declare_parameter<double>("rear_corner_start_y_imu", -0.25);
-    rear_corner_min_x_ = declare_parameter<double>("rear_corner_min_x_imu", -0.30);
-    rear_corner_max_x_ = declare_parameter<double>("rear_corner_max_x_imu", 0.30);
-    rear_corner_min_y_ = declare_parameter<double>("rear_corner_min_y_imu", -0.43);
-    right_rear_min_x_ = declare_parameter<double>("right_rear_min_x_imu", 0.25);
-    right_rear_max_x_ = declare_parameter<double>("right_rear_max_x_imu", 0.33);
-    right_rear_min_y_ = declare_parameter<double>("right_rear_min_y_imu", -0.46);
-    right_rear_max_y_ = declare_parameter<double>("right_rear_max_y_imu", -0.25);
+    min_x_ = declare_parameter<double>("min_x_imu", -0.51526);
+    max_x_ = declare_parameter<double>("max_x_imu", 0.47002);
+    min_y_ = declare_parameter<double>("min_y_imu", -0.35451);
+    max_y_ = declare_parameter<double>("max_y_imu", 0.3604);
+    min_z_ = declare_parameter<double>("min_z", -0.2544);
+    max_z_ = declare_parameter<double>("max_z", 0.52513);
 
-    lidar_to_imu_x_sign_ = declare_parameter<double>("lidar_to_imu_x_sign", -1.0);
-    lidar_to_imu_y_sign_ = declare_parameter<double>("lidar_to_imu_y_sign", -1.0);
+    lidar_to_imu_x_sign_ = declare_parameter<double>("lidar_to_imu_x_sign", 1.0);
+    lidar_to_imu_y_sign_ = declare_parameter<double>("lidar_to_imu_y_sign", 1.0);
     lidar_to_imu_z_sign_ = declare_parameter<double>("lidar_to_imu_z_sign", 1.0);
 
     publisher_ = create_publisher<sensor_msgs::msg::PointCloud2>(output_topic, 10);
@@ -151,7 +143,7 @@ private:
         continue;
       }
 
-      // MID360 外参的旋转部分为绕 z 轴旋转 180 度；只旋转点坐标，
+      // MID360 外参的旋转部分为单位阵；只按旋转关系换算点坐标，
       // 以雷达原点为中心的实测车身边界不需要再加外参平移。
       const double x_imu = lidar_to_imu_x_sign_ * x;
       const double y_imu = lidar_to_imu_y_sign_ * y;
@@ -160,18 +152,7 @@ private:
         x_imu >= min_x_ && x_imu <= max_x_ &&
         y_imu >= min_y_ && y_imu <= max_y_ &&
         z_imu >= min_z_ && z_imu <= max_z_;
-      // 仅在车尾区域增加少量横向和纵向裕量，覆盖车身左右后角回波。
-      const bool inside_rear_corners =
-        y_imu >= rear_corner_min_y_ && y_imu <= rear_corner_start_y_ &&
-        x_imu >= rear_corner_min_x_ && x_imu <= rear_corner_max_x_ &&
-        z_imu >= min_z_ && z_imu <= max_z_;
-      // IMU 的 x 正方向是机器人右侧，只在右后角再增加少量过滤范围。
-      const bool inside_right_rear_extension =
-        x_imu >= right_rear_min_x_ && x_imu <= right_rear_max_x_ &&
-        y_imu >= right_rear_min_y_ && y_imu <= right_rear_max_y_ &&
-        z_imu >= min_z_ && z_imu <= max_z_;
-
-      if (!inside_main_body && !inside_rear_corners && !inside_right_rear_extension) {
+      if (!inside_main_body) {
         output.data.insert(
           output.data.end(), point, point + input->point_step);
         ++kept_count;
@@ -183,22 +164,14 @@ private:
     publisher_->publish(output);
   }
 
-  double min_x_ = -0.25;
-  double max_x_ = 0.25;
-  double min_y_ = -0.35;
-  double max_y_ = 0.15;
-  double min_z_ = -0.32;
-  double max_z_ = 0.26;
-  double rear_corner_start_y_ = -0.25;
-  double rear_corner_min_x_ = -0.30;
-  double rear_corner_max_x_ = 0.30;
-  double rear_corner_min_y_ = -0.43;
-  double right_rear_min_x_ = 0.25;
-  double right_rear_max_x_ = 0.33;
-  double right_rear_min_y_ = -0.46;
-  double right_rear_max_y_ = -0.25;
-  double lidar_to_imu_x_sign_ = -1.0;
-  double lidar_to_imu_y_sign_ = -1.0;
+  double min_x_ = -0.51526;
+  double max_x_ = 0.47002;
+  double min_y_ = -0.35451;
+  double max_y_ = 0.3604;
+  double min_z_ = -0.2544;
+  double max_z_ = 0.52513;
+  double lidar_to_imu_x_sign_ = 1.0;
+  double lidar_to_imu_y_sign_ = 1.0;
   double lidar_to_imu_z_sign_ = 1.0;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr subscription_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr publisher_;

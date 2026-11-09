@@ -25,7 +25,7 @@ public:
       std::bind(&OdomAxisMapper::on_odometry, this, std::placeholders::_1));
 
     RCLCPP_INFO(
-      get_logger(), "里程计坐标轴转换：%s -> %s；IMU +x右/+y前 转为 base_link +x前/+y左",
+      get_logger(), "里程计坐标轴转换：%s -> %s；IMU +x后/+y右 转为 base_link +x前/+y左",
       input_topic.c_str(), output_topic.c_str());
   }
 
@@ -36,24 +36,24 @@ private:
     output.header.frame_id = input->header.frame_id.empty() ? "odom" : input->header.frame_id;
     output.child_frame_id = "base_link";
 
-    // IMU 的 +x 朝右、+y 朝前；base_link 的 +x 朝前、+y 朝左。
+    // IMU 的 +x 朝后、+y 朝右；base_link 的 +x 朝前、+y 朝左。
     // 两坐标轴原点按当前安装描述视为重合，因此 odom 中的位置不变。
-    // 姿态右乘 IMU 到 base_link 的固定 +90 度旋转。
+    // 姿态右乘 IMU 到 base_link 的固定 180 度 yaw 旋转。
     tf2::Quaternion odom_from_imu;
     tf2::fromMsg(input->pose.pose.orientation, odom_from_imu);
     tf2::Quaternion imu_from_base;
-    imu_from_base.setRPY(0.0, 0.0, 1.5707963267948966);
+    imu_from_base.setRPY(0.0, 0.0, 3.1415926535897932);
     tf2::Quaternion odom_from_base = odom_from_imu * imu_from_base;
     odom_from_base.normalize();
     output.pose.pose.orientation = tf2::toMsg(odom_from_base);
 
     // twist 按 Odometry 约定在 child_frame_id 中表达，只做坐标分量换基：
-    // base_x=imu_y，base_y=-imu_x；这不是对速度估计值另做补偿。
-    output.twist.twist.linear.x = input->twist.twist.linear.y;
-    output.twist.twist.linear.y = -input->twist.twist.linear.x;
+    // base_x=-imu_x，base_y=-imu_y；这不是对速度估计值另做补偿。
+    output.twist.twist.linear.x = -input->twist.twist.linear.x;
+    output.twist.twist.linear.y = -input->twist.twist.linear.y;
     output.twist.twist.linear.z = input->twist.twist.linear.z;
-    output.twist.twist.angular.x = input->twist.twist.angular.y;
-    output.twist.twist.angular.y = -input->twist.twist.angular.x;
+    output.twist.twist.angular.x = -input->twist.twist.angular.x;
+    output.twist.twist.angular.y = -input->twist.twist.angular.y;
     output.twist.twist.angular.z = input->twist.twist.angular.z;
 
     publisher_->publish(output);

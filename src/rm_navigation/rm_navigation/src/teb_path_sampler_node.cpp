@@ -6,11 +6,13 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "nav_msgs/msg/path.hpp"
+#include "geometry_msgs/msg/pose_stamped.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "tf2/exceptions.h"
 #include "tf2/time.hpp"
@@ -68,11 +70,13 @@ public:
   {
     const auto input = declare_parameter<std::string>("input_topic", "/local_plan");
     const auto output = declare_parameter<std::string>("output_topic", "/local_plan_sampled");
+    const auto goal_topic = declare_parameter<std::string>("goal_topic", "/goal_pose");
     lookahead_distance_ = declare_parameter<double>("lookahead_distance", 1.0);
     target_frame_ = declare_parameter<std::string>("target_frame", "base_link");
     const auto max_points = declare_parameter<int64_t>("max_points", 5);
     if (!std::isfinite(lookahead_distance_) || lookahead_distance_ <= 0.0 ||
-      max_points < 2 || max_points > 1000 || input == output || target_frame_.empty())
+      max_points < 2 || max_points > 1000 || input == output || target_frame_.empty() ||
+      goal_topic.empty())
     {
       throw std::invalid_argument(
       "Require a positive finite lookahead_distance, 2..1000 max_points, "
@@ -84,6 +88,9 @@ public:
     subscription_ = create_subscription<nav_msgs::msg::Path>(
       input, rclcpp::QoS(1),
       std::bind(&TebPathSamplerNode::pathCallback, this, std::placeholders::_1));
+    goal_subscription_ = create_subscription<geometry_msgs::msg::PoseStamped>(
+      goal_topic, rclcpp::QoS(1),
+      std::bind(&TebPathSamplerNode::goalCallback, this, std::placeholders::_1));
     RCLCPP_INFO(
       get_logger(), "%s -> %s: up to %zu points over %.3f m, transformed to %s",
       input.c_str(), output.c_str(), max_points_, lookahead_distance_, target_frame_.c_str());
@@ -123,6 +130,16 @@ private:
       return;
     }
 
+    double goal_yaw = 0.0;
+    if (!goalYawInFrame(input->header.frame_id, goal_yaw)) {
+      RCLCPP_WARN_THROTTLE(
+        get_logger(), *get_clock(), 2000,
+        "No valid RViz goal pose available in frame '%s'; publishing empty sampled path",
+        input->header.frame_id.c_str());
+      transformAndPublish(output);
+      return;
+    }
+
     const auto & first = input->poses.front();
     const auto & last = input->poses.back();
     const double length = std::min(lookahead_distance_, distances.back());
@@ -135,6 +152,7 @@ private:
       {
         output.poses.push_back(interpolate(last, last, 0.0, output.header));
       }
+      applyGoalYaw(output, goal_yaw);
       transformAndPublish(output);
       return;
     }
@@ -160,7 +178,54 @@ private:
       }
     }
     // Publish on every input update, even when the geometry has not changed.
+    applyGoalYaw(output, goal_yaw);
     transformAndPublish(output);
+  }
+
+  void applyGoalYaw(nav_msgs::msg::Path & path, double yaw)
+  {
+    for (auto & pose : path.poses) {
+      pose.pose.orientation.x = 0.0;
+      pose.pose.orientation.y = 0.0;
+      pose.pose.orientation.z = std::sin(yaw * 0.5);
+      pose.pose.orientation.w = std::cos(yaw * 0.5);
+    }
+  }
+
+  void goalCallback(const geometry_msgs::msg::PoseStamped::SharedPtr goal)
+  {
+    const auto & q = goal->pose.orientation;
+    const double norm = std::hypot(std::hypot(q.x, q.y), std::hypot(q.z, q.w));
+    if (goal->header.frame_id.empty() || !std::isfinite(norm) || norm <= kEpsilon) {
+      RCLCPP_WARN(get_logger(), "Ignoring RViz goal with invalid frame or orientation");
+      return;
+    }
+    latest_goal_ = *goal;
+  }
+
+  bool goalYawInFrame(const std::string & frame, double & yaw)
+  {
+    if (!latest_goal_) {
+      return false;
+    }
+    try {
+      auto goal = *latest_goal_;
+      if (goal.header.frame_id != frame) {
+        const auto transform = tf_buffer_.lookupTransform(
+          frame, goal.header.frame_id, tf2::TimePointZero);
+        geometry_msgs::msg::PoseStamped transformed_goal;
+        tf2::doTransform(goal, transformed_goal, transform);
+        goal = std::move(transformed_goal);
+      }
+      yaw = yawOf(goal.pose.orientation);
+      return std::isfinite(yaw);
+    } catch (const tf2::TransformException & ex) {
+      RCLCPP_WARN_THROTTLE(
+        get_logger(), *get_clock(), 2000,
+        "Could not transform RViz goal from '%s' to '%s': %s",
+        latest_goal_->header.frame_id.c_str(), frame.c_str(), ex.what());
+      return false;
+    }
   }
 
   void transformAndPublish(nav_msgs::msg::Path & path)
@@ -209,6 +274,8 @@ private:
   tf2_ros::TransformListener tf_listener_;
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr publisher_;
   rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr subscription_;
+  rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr goal_subscription_;
+  std::optional<geometry_msgs::msg::PoseStamped> latest_goal_;
 };
 }  // namespace rm_navigation
 
