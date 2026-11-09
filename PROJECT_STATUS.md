@@ -1,6 +1,6 @@
 # 项目进度与交接说明
 
-> 更新日期：2026-10-17  
+> 更新日期：2026-11-09
 > 用途：新对话开始时先读本文，再检查工作区实际状态；本文记录当前已知情况，不代表所有功能已在实物上验证。
 
 ## 项目概况
@@ -11,10 +11,11 @@
 
 - 实物启动入口支持 `mode:=nav` 或 `mode:=mapping`，地图/场地由 `world:=<地图名>` 选择，LIO 由 `lio:=fastlio|pointlio|super_lio` 选择。
 - 实物启动的 Super-LIO 分支同时启动 `hipnuc_imu` 的 `IMU_publisher` 和 `super_lio_node`。
-- 当前 Super-LIO 分支把 `/lio/imu/odom` 重映射为 `/Odometry`。这是话题重命名，不会对位姿或速度向量做坐标变换。
-- 当前已加入独立节点 `odom_axis_mapper`，仅用于 Super-LIO 实物分支：订阅 `/lio/imu/odom`，转换后发布 `/Odometry`，并广播修正后的 `odom -> base_link`。Super-LIO 自己的 `/tf` 在该分支重映射至 `/lio/tf`，避免未转换 TF 与转换 TF 重复。
-- Nav2 启动文件会启动 `teb_path_sampler`。配置输出话题为 `/local_plan_sampled`；该节点从局部规划路径采样点。导航没有启动时，或没有收到规划路径时，话题可能没有可用点。
+- 当前 Super-LIO 分支由独立节点 `odom_axis_mapper` 订阅 `/lio/imu/odom` 并发布 `/Odometry`。按最新确认，IMU `+x=车后、+y=车右`；节点将其转换为 ROS `base_link +x=车前、+y=车左`，姿态右乘 180° yaw，速度 x/y 分量取反，并广播对应 TF；这不是简单的话题重命名。
+- Super-LIO 自己的 `/tf` 在该分支重映射至 `/lio/tf`，避免未转换 TF 与转换 TF 重复。运行时仍需检查 `/lio/imu/odom` 的实际 `header.frame_id`；若它是 `world` 而不是 `odom`，会与 AMCL 的 `map -> odom` 树断开。
+- Nav2 启动文件会启动 `teb_path_sampler`。当前配置将局部路径转换到 `base_link` 后发布 `/local_plan_sampled`；运行时可查看 `header.frame_id` 确认。导航未启动或没有局部路径时，该话题可能没有可用点。
 - `fixed_path_sampler` 是另一套节点，不应与 `teb_path_sampler` 混为一谈。需要以实际运行节点/话题检查为准。
+- 实物启动会运行独立的 `robot_body_cloud_filter`：原始 `/livox/lidar/pointcloud` 过滤后发布 `/livox/lidar/pointcloud_filtered`，实物地面分割节点订阅过滤后的话题。Super-LIO 仍订阅驱动原始雷达话题，过滤器只影响建图/导航障碍物感知链。
 
 ## 地图坐标
 
@@ -31,16 +32,30 @@ origin: [-13.2, -12.4, 0]
 
 ## Super-LIO 与坐标问题（未完成实物验证）
 
-用户已更正此前提供的信息：IMU 的 +x 是机器人右方、+y 是机器人前方；ROS/Nav2 常规 `base_link` 则是 +x 前方、+y 左方。此前直接将 `/lio/imu/odom` 重映射成 `/Odometry` 并标记为 `base_link` 不正确。现通过独立节点将 IMU 轴转换成 `base_link` 轴，不修改 Super-LIO 源码。
+用户最新确认：IMU 的 +x 是机器人正后方、+y 是机器人正右方；ROS/Nav2 常规 `base_link` 则是 +x 前方、+y 左方。此前直接将 `/lio/imu/odom` 重映射成 `/Odometry` 并标记为 `base_link` 不正确。现通过独立节点将 IMU 轴转换成 `base_link` 轴，不修改 Super-LIO 源码。
 
 重要区别：
 
-- `odom_axis_mapper` 假设 IMU 与底盘中心位置重合；它不变换 `odom` 下的位置，只把姿态右乘固定 +90° yaw，并将 twist 分量从 IMU 轴换到 `base_link` 轴（`base_x=imu_y`、`base_y=-imu_x`）。这属于坐标表达转换，不是额外的速度补偿。
+- `odom_axis_mapper` 假设 IMU 与底盘中心位置重合；它不变换 `odom` 下的位置，只把姿态右乘固定 180° yaw，并将 twist 分量从 IMU 轴换到 `base_link` 轴（`base_x=-imu_x`、`base_y=-imu_y`）。这属于坐标表达转换，不是额外的速度补偿。
 - 这一实现已完成构建，但尚未在实物上验证。需确认 URDF 的 `base_link` 轴定义、IMU 与底盘原点偏移、Super-LIO 实际 TF 输出与 AMCL 的 `map -> odom` 链。
 - 启动后应检查 `/Odometry`、`/lio/tf`、`/tf`、`/tf_static` 与 frame_id，并分别低速测试机器人纯前进和纯侧移，确认里程计变化及 RViz 方向一致。
+
+## 实物车身点云过滤
+
+用户最新实测 MID360 周边车身边界（以雷达为原点、IMU 轴向表示）：离地 0.2544 米、前方 0.31702 米、后方 0.47002 米、上方 0.3778 米、左方 0.35451 米、右方 0.25149 米。过滤框按这些边界设置，未额外增加裕量。地面分割的 `sensor_height` 使用雷达到地面的 0.2544 米；该值描述输入点云传感器原点高度，不是 IMU 高度。
+
+Super-LIO MID360 外参当前设置为平移 `[-0.04168, 0.05325, 0.1667] m`、旋转单位阵，因此 `robot_body_cloud_filter` 不对原始 Livox 点云的 x、y 取反。过滤器输入为 `/livox/lidar/pointcloud`，输出为 `/livox/lidar/pointcloud_filtered`；实物地面分割和 `/scan` 障碍物链使用过滤后点云，Super-LIO 自身输入未改。
+
+当前按最新实测尺寸设置的车身过滤框（以雷达为原点，启动文件会覆盖节点默认值）为：
+
+```text
+单一包围框：x[-0.51526, 0.47002]，y[-0.35451, 0.3604]，z[-0.2544, 0.52513] 米
+```
+
+其中 `+x` 是机器人后方、`+y` 是机器人右侧、`+z` 向上。当前前方、右方和上方范围已按后续实测调整，以启动文件中的上述最终值为准。Nav2 local/global costmap 的 `robot_radius` 当前均为 0.46043 米。IMU 位于车体中心，符合里程计节点的位置原点假设。需在 RViz 对比原始点云、过滤后点云和 `/segmentation/obstacle`，确认车身点被滤除且近距离障碍保留。
 - 实物运动测试需确保急停可用、周边留有空间；每次只验证一个方向。
 
-## 曾使用的实物已有地图启动命令
+## 实物已有地图启动命令
 
 以下是历史上使用过的启动形式。启动前先确认工作区已构建、环境已 source、雷达/IMU 与底盘处于可运行状态，并停止重复的导航实例：
 
@@ -50,11 +65,45 @@ source /opt/ros/humble/setup.bash
 source install/setup.bash
 
 ROS_LOG_DIR=/tmp/rm_nav_real_ros_logs ros2 launch rm_nav_bringup bringup_real.launch.py \
-  mode:=nav localization:=amcl world:=site03 lio:=super_lio \
+  mode:=nav localization:=amcl world:=site06 lio:=super_lio \
   nav_rviz:=True lio_rviz:=False
 ```
 
-切换 site02 时，将 `world:=site03` 改成 `world:=site02`。启动后需要在 RViz 用 “2D Pose Estimate” 设置 AMCL 初始位姿。此命令只是历史使用命令；运行前应再次核对启动文件、安装空间是否为最新构建，尤其是有未提交改动时。
+启动后在 RViz 使用 “2D Pose Estimate” 设置 AMCL 初始位姿。若地图可见但 `map -> base_link` 不存在，检查 `/map_server`、`/amcl` 和 `/lifecycle_manager_navigation` 的生命周期状态，以及 `/lio/imu/odom` 的 frame_id。
+
+常用检查命令：
+
+```bash
+ros2 topic echo /map --once
+ros2 run tf2_ros tf2_echo map base_link
+ros2 lifecycle get /map_server
+ros2 lifecycle get /amcl
+ros2 lifecycle get /lifecycle_manager_navigation
+```
+
+建图模式不发布静态 `map`，因此不能用建图模式判断已有地图导航的 `map -> odom` 是否正常。
+
+## 实物重新建图
+
+使用 Super-LIO 重新建图的启动命令：
+
+```bash
+cd /home/mei/pb_rmsimulation
+source /opt/ros/humble/setup.bash
+source install/setup.bash
+
+ROS_LOG_DIR=/tmp/rm_nav_real_ros_logs ros2 launch rm_nav_bringup bringup_real.launch.py \
+  mode:=mapping lio:=super_lio nav_rviz:=False lio_rviz:=True
+```
+
+`mode:=mapping` 启动 SLAM Toolbox 在线建图，不加载 site06 旧地图。`world` 参数不会指定新地图文件名，也不会自动保存地图；建图结束后需另行调用地图保存服务，并检查生成的 YAML/PGM 文件。
+
+## 角速度话题
+
+- 给底盘发送角速度指令使用 `/cmd_vel`，消息类型为 `geometry_msgs/msg/Twist`，字段为 `angular.z`，单位是 `rad/s`。
+- `/IMU_data` 是外置 IMU 的测量数据；`/livox/imu` 是 Livox 内置 IMU 的测量数据，不能当作底盘角速度指令话题。
+- `/Odometry` 和 `/lio/imu/odom` 的 `twist.angular.z` 是估计出的当前角速度，可用于监测，不是控制指令。
+- TEB 的 `acc_lim_theta` 是规划约束；若 TEB 实际运行，`/teb_feedback` 的轨迹点可能包含角加速度，但它不是底盘指令。
 
 ## 路径与串口通信脉络
 
@@ -71,5 +120,7 @@ ROS_LOG_DIR=/tmp/rm_nav_real_ros_logs ros2 launch rm_nav_bringup bringup_real.la
 ## 下一步建议
 
 1. 已构建 `rm_navigation` 与 `rm_nav_bringup`；实物启动前 source 最新工作区 `install/`。
-2. 重新启动实物导航，检查 `/Odometry` 发布者应为 `odom_axis_mapper`，以及 `/Odometry` frame、TF 链和 `/local_plan_sampled`。
-3. 在安全条件下执行纯前进与纯侧移测试，确认方向变换正确；若 IMU 原点不与底盘中心重合，还需加入经过确认的平移外参。
+2. 重启实物导航后对比 `/livox/lidar/pointcloud`、`/livox/lidar/pointcloud_filtered`、`/segmentation/obstacle` 和 `/scan`，确认车身点被滤除、旁边障碍仍保留。
+3. 检查 `/Odometry` 发布者、`header.frame_id`、`child_frame_id` 和 `map -> odom -> base_link` TF 链；初始化 AMCL 后再检查 Nav2 生命周期。
+4. 检查 `/local_plan_sampled` 是否由 `teb_path_sampler` 发布；没有局部路径时该话题可能为空。
+5. 在急停可控、低速、短距离条件下执行纯前进与纯侧移测试，确认里程计方向和 RViz 机器人朝向一致。
