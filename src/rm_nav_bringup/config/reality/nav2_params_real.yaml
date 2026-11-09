@@ -109,82 +109,44 @@ controller_server:
       xy_goal_tolerance: 0.25
       yaw_goal_tolerance: 6.28
     FollowPath:
-      plugin: "teb_local_planner::TebLocalPlannerROS"
-      teb_autosize: 1.0
-      dt_ref: 0.6
-      dt_hysteresis: 0.06
-      max_samples: 500
-      global_plan_overwrite_orientation: false
-      allow_init_with_backwards_motion: false
-      max_global_plan_lookahead_dist: 2.0
-      force_reinit_new_goal_dist: 1.0
-      force_reinit_new_goal_angular: 0.78
-      feasibility_check_no_poses: 0
-      feasibility_check_lookahead_distance: 1.5
-      exact_arc_length: false
-      publish_feedback: false
-      visualize_with_time_as_z_axis_scale: 0.0
-      global_plan_viapoint_sep: 0.5
-      via_points_ordered: false
-      # Conservative initial limits for real-robot testing.
+      plugin: "dwb_core::DWBLocalPlanner"
+      debug_trajectory_details: False
+      min_vel_x: 0.0
+      min_vel_y: -0.5
       max_vel_x: 0.5
-      max_vel_x_backwards: 0.2
-      max_vel_theta: 1.0
-      acc_lim_x: 0.5
-      acc_lim_theta: 1.0
       max_vel_y: 0.5
+      max_vel_theta: 1.0
+      min_speed_xy: 0.0
+      max_speed_xy: 0.5
+      min_speed_theta: 0.0
+      acc_lim_x: 0.5
       acc_lim_y: 0.5
-      is_footprint_dynamic: false
-      use_proportional_saturation: false
-      transform_tolerance: 0.5
-      free_goal_vel: false
-      min_obstacle_dist: 0.25
-      inflation_dist: 0.6
-      include_dynamic_obstacles: false
-      include_costmap_obstacles: true
-      legacy_obstacle_association: false
-      costmap_obstacles_behind_robot_dist: 1.5
-      obstacle_poses_affected: 15
-      no_inner_iterations: 5
-      no_outer_iterations: 4
-      optimization_activate: true
-      optimization_verbose: false
-      penalty_epsilon: 0.15
-      obstacle_cost_exponent: 4.0
-      weight_max_vel_x: 2.0
-      weight_max_vel_y: 2.0
-      weight_max_vel_theta: 1.0
-      weight_acc_lim_x: 1.0
-      weight_acc_lim_y: 1.0
-      weight_acc_lim_theta: 1.0
-      weight_kinematics_nh: 0.0
-      weight_kinematics_forward_drive: 0.0
-      weight_optimaltime: 0.1
-      weight_obstacle: 100.0
-      weight_inflation: 0.2
-      weight_viapoint: 1.0
-      weight_adapt_factor: 2.0
-      enable_homotopy_class_planning: false
-      enable_multithreading: true
-      max_number_classes: 3
-      selection_cost_hysteresis: 1.0
-      selection_prefer_initial_plan: 1.0
-      selection_obst_cost_scale: 1.0
-      selection_alternative_time_cost: true
-      roadmap_graph_no_samples: 15
-      roadmap_graph_area_width: 5.0
-      roadmap_graph_area_length_scale: 1.0
-      h_signature_prescaler: 0.5
-      h_signature_threshold: 0.1
-      obstacle_heading_threshold: 0.45
-      switching_blocking_period: 0.0
-      viapoints_all_candidates: true
-      delete_detours_backwards: true
-      max_ratio_detours_duration_best_duration: 3.0
-      visualize_hc_graph: false
-      shrink_horizon_backup: true
-      shrink_horizon_min_duration: 10.0
-      oscillation_recovery: true
+      acc_lim_theta: 1.0
+      decel_lim_x: -0.5
+      decel_lim_y: -0.5
+      decel_lim_theta: -1.0
+      vx_samples: 20
+      vy_samples: 20
+      vtheta_samples: 20
+      sim_time: 1.5
+      linear_granularity: 0.05
+      angular_granularity: 0.025
+      transform_tolerance: 0.2
+      xy_goal_tolerance: 0.25
+      trans_stopped_velocity: 0.1
+      short_circuit_trajectory_evaluation: True
+      stateful: True
+      critics: ["RotateToGoal", "Oscillation", "BaseObstacle", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
+      BaseObstacle.scale: 0.02
+      PathAlign.scale: 32.0
+      PathAlign.forward_point_distance: 0.1
+      GoalAlign.scale: 24.0
+      GoalAlign.forward_point_distance: 0.1
+      PathDist.scale: 32.0
+      GoalDist.scale: 24.0
+      RotateToGoal.scale: 32.0
+      RotateToGoal.slowing_factor: 5.0
+      RotateToGoal.lookahead_time: -1.0
 
 local_costmap:
   local_costmap:
@@ -198,7 +160,7 @@ local_costmap:
       width: 5
       height: 5
       resolution: 0.02
-      robot_radius: 0.46043
+      robot_radius: 0.43
       plugins: ["obstacle_layer", "inflation_layer"]
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
@@ -228,7 +190,7 @@ global_costmap:
       global_frame: map
       robot_base_frame: base_link
       use_sim_time: False
-      robot_radius: 0.46043
+      robot_radius: 0.43
       resolution: 0.04
       track_unknown_space: true
       plugins: ["static_layer", "stvl_layer", "inflation_layer"]
