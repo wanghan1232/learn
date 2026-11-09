@@ -14,6 +14,8 @@
 - 当前 Super-LIO 分支由独立节点 `odom_axis_mapper` 订阅 `/lio/imu/odom` 并发布 `/Odometry`。按最新确认，IMU `+x=车后、+y=车右`；节点将其转换为 ROS `base_link +x=车前、+y=车左`，姿态右乘 180° yaw，速度 x/y 分量取反，并广播对应 TF；这不是简单的话题重命名。
 - Super-LIO 自己的 `/tf` 在该分支重映射至 `/lio/tf`，避免未转换 TF 与转换 TF 重复。运行时仍需检查 `/lio/imu/odom` 的实际 `header.frame_id`；若它是 `world` 而不是 `odom`，会与 AMCL 的 `map -> odom` 树断开。
 - Nav2 启动文件会启动 `teb_path_sampler`。当前配置将局部路径转换到 `base_link` 后发布 `/local_plan_sampled`；运行时可查看 `header.frame_id` 确认。导航未启动或没有局部路径时，该话题可能没有可用点。
+- 当前实车和仿真 Nav2 参数均使用 DWB 控制器（`dwb_core::DWBLocalPlanner`）；全局规划器仍为 NavFn（`nav2_navfn_planner/NavfnPlanner`）。控制器原始速度输出重映射为 `/cmd_vel_nav`，Nav2 velocity smoother 将平滑后的指令发布到 `/cmd_vel`。实车默认不启用 `fake_vel_transform`。
+- 实车 local/global costmap 的 `robot_radius` 当前均为 0.43 米（430 mm）；膨胀层半径分别为局部 0.6 米、全局 0.7 米。
 - `fixed_path_sampler` 是另一套节点，不应与 `teb_path_sampler` 混为一谈。需要以实际运行节点/话题检查为准。
 - 实物启动会运行独立的 `robot_body_cloud_filter`：原始 `/livox/lidar/pointcloud` 过滤后发布 `/livox/lidar/pointcloud_filtered`，实物地面分割节点订阅过滤后的话题。Super-LIO 仍订阅驱动原始雷达话题，过滤器只影响建图/导航障碍物感知链。
 
@@ -28,7 +30,7 @@ resolution: 0.05
 origin: [-13.2, -12.4, 0]
 ```
 
-因此 site02 是 ROS `map` 坐标系下的二维占据栅格地图，分辨率为 0.05 米/格，地图原点位姿为 x=-13.2 米、y=-12.4 米、偏航角 0。地图坐标轴与 ROS 平面坐标约定对齐：x 向右、y 向上。此原点是地图栅格原点，不是机器人初始位姿。site03 当前元数据与 site02 相同；启动时仍需确认相应 `.pgm` 文件存在。
+因此 site02 是 ROS `map` 坐标系下的二维占据栅格地图，分辨率为 0.05 米/格，地图原点位姿为 x=-13.2 米、y=-12.4 米、偏航角 0。地图坐标轴与 ROS 平面坐标约定对齐：x 向右、y 向上。此原点是地图栅格原点，不是机器人初始位姿。site03 当前元数据与 site02 相同；启动时仍需确认相应 `.pgm` 文件存在。site08 地图已纳入仓库跟踪，元数据见 `src/rm_nav_bringup/map/site08.yaml`（分辨率 0.05 米/格，原点 `[-15.1, -14.2, 0]`）。
 
 ## Super-LIO 与坐标问题（未完成实物验证）
 
@@ -52,7 +54,7 @@ Super-LIO MID360 外参当前设置为平移 `[-0.04168, 0.05325, 0.1667] m`、�
 单一包围框：x[-0.51526, 0.47002]，y[-0.35451, 0.3604]，z[-0.2544, 0.52513] 米
 ```
 
-其中 `+x` 是机器人后方、`+y` 是机器人右侧、`+z` 向上。当前前方、右方和上方范围已按后续实测调整，以启动文件中的上述最终值为准。Nav2 local/global costmap 的 `robot_radius` 当前均为 0.46043 米。IMU 位于车体中心，符合里程计节点的位置原点假设。需在 RViz 对比原始点云、过滤后点云和 `/segmentation/obstacle`，确认车身点被滤除且近距离障碍保留。
+其中 `+x` 是机器人后方、`+y` 是机器人右侧、`+z` 向上。当前前方、右方和上方范围已按后续实测调整，以启动文件中的上述最终值为准。Nav2 local/global costmap 的 `robot_radius` 当前均为 0.43 米。IMU 位于车体中心，符合里程计节点的位置原点假设。需在 RViz 对比原始点云、过滤后点云和 `/segmentation/obstacle`，确认车身点被滤除且近距离障碍保留。
 - 实物运动测试需确保急停可用、周边留有空间；每次只验证一个方向。
 
 ## 实物已有地图启动命令
@@ -103,7 +105,7 @@ ROS_LOG_DIR=/tmp/rm_nav_real_ros_logs ros2 launch rm_nav_bringup bringup_real.la
 - 给底盘发送角速度指令使用 `/cmd_vel`，消息类型为 `geometry_msgs/msg/Twist`，字段为 `angular.z`，单位是 `rad/s`。
 - `/IMU_data` 是外置 IMU 的测量数据；`/livox/imu` 是 Livox 内置 IMU 的测量数据，不能当作底盘角速度指令话题。
 - `/Odometry` 和 `/lio/imu/odom` 的 `twist.angular.z` 是估计出的当前角速度，可用于监测，不是控制指令。
-- TEB 的 `acc_lim_theta` 是规划约束；若 TEB 实际运行，`/teb_feedback` 的轨迹点可能包含角加速度，但它不是底盘指令。
+- DWB 的 `acc_lim_theta`/`decel_lim_theta` 是角加速度约束；DWB 控制输出仍是速度指令，不是角加速度。
 
 ## 路径与串口通信脉络
 
@@ -113,14 +115,14 @@ ROS_LOG_DIR=/tmp/rm_nav_real_ros_logs ros2 launch rm_nav_bringup bringup_real.la
 
 ## 工作区状态与协作注意
 
-截至本文更新时，工作区存在多处用户未提交修改和未跟踪文件，包括构建/保存脚本、FAST-LIO/Point-LIO、实物与仿真参数、RViz 配置、仿真二进制及地图文件。开始新任务前先运行 `git status --short`，不要覆盖、清理、重置或提交无关改动。尤其不要使用 `git reset --hard` 或批量清理构建目录，除非用户明确要求并确认范围。
+截至本文更新时，DWB 配置、实车半径调整和 site08 地图已提交为 `294f1ed` 并推送至 `wanghan1232/navigation` 的 `main` 分支。最近一次全工作区 `colcon build --symlink-install` 成功（19 个包）；构建时出现环境变量中缺失 TensorRT 路径的警告。工作区仍有 `src/rm_localization/FAST_LIO` 和 `src/rm_localization/point_lio` 两项未提交修改，不要覆盖、清理、重置或提交这些无关改动。尤其不要使用 `git reset --hard` 或批量清理构建目录，除非用户明确要求并确认范围。
 
 映射节点为独立代码，不改 Super-LIO 算法源码；工作区其他既有改动仍需保留。
 
 ## 下一步建议
 
-1. 已构建 `rm_navigation` 与 `rm_nav_bringup`；实物启动前 source 最新工作区 `install/`。
+1. DWB 配置和 430 mm 车体半径已构建；实物启动前 source 最新工作区 `install/`，再用低速方式确认速度上限和轨迹评分效果。
 2. 重启实物导航后对比 `/livox/lidar/pointcloud`、`/livox/lidar/pointcloud_filtered`、`/segmentation/obstacle` 和 `/scan`，确认车身点被滤除、旁边障碍仍保留。
 3. 检查 `/Odometry` 发布者、`header.frame_id`、`child_frame_id` 和 `map -> odom -> base_link` TF 链；初始化 AMCL 后再检查 Nav2 生命周期。
-4. 检查 `/local_plan_sampled` 是否由 `teb_path_sampler` 发布；没有局部路径时该话题可能为空。
+4. 检查 `/cmd_vel_nav` 到 `/cmd_vel` 的平滑链路及底盘实际订阅者；检查 `/local_plan_sampled` 是否由 `teb_path_sampler` 发布（该采样节点仍独立存在于启动中）。
 5. 在急停可控、低速、短距离条件下执行纯前进与纯侧移测试，确认里程计方向和 RViz 机器人朝向一致。
